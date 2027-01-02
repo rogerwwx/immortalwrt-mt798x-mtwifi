@@ -1,4 +1,4 @@
-name: Build Redmi AX6000 (237 6.6 + Nikki + Mimic)
+name: Build Redmi AX6000 (237 6.6 + Nikki + Mimic + AmneziaWG)
 
 on:
   workflow_dispatch:
@@ -9,6 +9,10 @@ on:
         default: true
       enable_mimic:
         description: "Include Mimic (eBPF/XDP UDP-to-TCP obfuscator + TC act_csum)"
+        type: boolean
+        default: true
+      enable_amneziawg:
+        description: "Include AmneziaWG 3.1 (kmod-amneziawg + amneziawg-tools + luci-proto-amneziawg)"
         type: boolean
         default: true
 
@@ -54,6 +58,13 @@ jobs:
           fi
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          if [ "${{ inputs.enable_amneziawg }}" != "false" ]; then
+            git clone --depth=1 https://github.com/2Grey/awg-openwrt.git /tmp/awg-openwrt
+            cp -r /tmp/awg-openwrt/kmod-amneziawg package/
+            cp -r /tmp/awg-openwrt/amneziawg-tools package/
+            cp -r /tmp/awg-openwrt/luci-proto-amneziawg package/
+            rm -rf /tmp/awg-openwrt
+          fi
 
       - name: Generate Redmi AX6000 (110M ubootmod) .config
         run: |
@@ -101,6 +112,14 @@ jobs:
             echo "CONFIG_PACKAGE_mimic=y" >> .config
           fi
 
+          if [ "${{ inputs.enable_amneziawg }}" != "false" ]; then
+            cat << 'EOF' >> .config
+          CONFIG_PACKAGE_kmod-amneziawg=y
+          CONFIG_PACKAGE_amneziawg-tools=y
+          CONFIG_PACKAGE_luci-proto-amneziawg=y
+          EOF
+          fi
+
           if [ "${{ inputs.enable_nikki }}" != "false" ]; then
             cat << 'EOF' >> .config
           CONFIG_PACKAGE_mihomo-meta=y
@@ -119,12 +138,17 @@ jobs:
           make defconfig
 
           echo "=== Verifying critical symbols in .config ==="
-          grep -E '^(CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod|CONFIG_KERNEL_DEBUG_INFO_BTF|CONFIG_PACKAGE_kmod-sched|CONFIG_PACKAGE_mimic|CONFIG_PACKAGE_nikki|CONFIG_PACKAGE_luci-app-nikki|CONFIG_PACKAGE_mihomo-meta|CONFIG_PACKAGE_ethtool|CONFIG_PACKAGE_ebtables)=' .config
+          grep -E '^(CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod|CONFIG_KERNEL_DEBUG_INFO_BTF|CONFIG_PACKAGE_kmod-sched|CONFIG_PACKAGE_mimic|CONFIG_PACKAGE_kmod-amneziawg|CONFIG_PACKAGE_amneziawg-tools|CONFIG_PACKAGE_luci-proto-amneziawg|CONFIG_PACKAGE_nikki|CONFIG_PACKAGE_luci-app-nikki|CONFIG_PACKAGE_mihomo-meta|CONFIG_PACKAGE_ethtool|CONFIG_PACKAGE_ebtables)=' .config
           grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y$' .config
           grep -q '^CONFIG_PACKAGE_kmod-sched=y$' .config
           grep -q '^CONFIG_PACKAGE_kmod-sched-bpf=y$' .config
           if [ "${{ inputs.enable_mimic }}" != "false" ]; then
             grep -q '^CONFIG_PACKAGE_mimic=y$' .config
+          fi
+          if [ "${{ inputs.enable_amneziawg }}" != "false" ]; then
+            grep -q '^CONFIG_PACKAGE_kmod-amneziawg=y$' .config
+            grep -q '^CONFIG_PACKAGE_amneziawg-tools=y$' .config
+            grep -q '^CONFIG_PACKAGE_luci-proto-amneziawg=y$' .config
           fi
           if [ "${{ inputs.enable_nikki }}" != "false" ]; then
             grep -q '^CONFIG_PACKAGE_luci-app-nikki=y$' .config
@@ -149,11 +173,12 @@ jobs:
           cp -av bin/targets/mediatek/filogic/sha256sums out_artifacts/ || true
           cp -av .config out_artifacts/build.config
           find bin/packages -name 'mimic_*.ipk' -exec cp -av {} out_artifacts/ \; || true
+          find bin/targets bin/packages -name '*amneziawg*.ipk' -exec cp -av {} out_artifacts/ \; || true
           ls -lh out_artifacts/
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: redmi-ax6000-237-6.6-nikki-mimic-${{ github.run_number }}
+          name: redmi-ax6000-237-6.6-nikki-mimic-awg-${{ github.run_number }}
           path: out_artifacts/
           retention-days: 30
